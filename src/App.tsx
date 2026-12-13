@@ -14,7 +14,9 @@ const TABS = [
 ] as const
 
 export default function App() {
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('idees')
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>(() =>
+    location.search.includes('tiktok=') || location.hash === '#stats' ? 'stats' : 'idees',
+  )
   return (
     <div className="app">
       <header>

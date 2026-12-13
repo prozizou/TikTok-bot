@@ -10,7 +10,7 @@ Application web (Vite + React + TypeScript) pour aider un créateur à gagner de
 
 Pas de follow/like/commentaire automatique ni de faux comptes : c'est interdit par les conditions de TikTok et fait bannir les comptes.
 
-## Lancer
+## Lancer en local
 
 ```bash
 npm install
@@ -20,6 +20,22 @@ npm run dev      # terminal 2 : l'app, http://localhost:5173
 
 Sans serveur, l'app marche quand même (saisie manuelle, idées par modèles). Les données restent dans le navigateur.
 
+## Déployer sur Vercel
+
+Le projet est prêt pour Vercel : l'interface est servie en statique et `api/index.ts` est une fonction Vercel
+qui reçoit `/api/*` et `/auth/*` (voir `vercel.json`). Le même code tourne en local via `server/dev.ts`.
+
+Dans Vercel → ton projet → **Settings → Environment Variables**, ajoute :
+
+| Variable | Valeur |
+|---|---|
+| `TIKTOK_CLIENT_KEY` | Client key de ton app TikTok |
+| `TIKTOK_CLIENT_SECRET` | Client secret de ton app TikTok |
+| `SESSION_SECRET` | Une longue chaîne aléatoire (`openssl rand -hex 32`) |
+| `ANTHROPIC_API_KEY` | Facultatif, pour l'IA (Idées et Réponses) |
+
+Puis **Deployments → Redeploy** pour que les variables soient prises en compte.
+
 ## Connecter TikTok (stats automatiques)
 
 L'app utilise les API officielles : **Login Kit for Web** et **Display API** (lecture seule).
@@ -27,29 +43,22 @@ L'app utilise les API officielles : **Login Kit for Web** et **Display API** (le
 1. **Crée un compte développeur** sur <https://developers.tiktok.com> puis **Manage apps → Connect an app**.
 2. Dans l'app, ajoute les produits **Login Kit** et **Display API**.
 3. Dans **Scopes**, coche `user.info.basic`, `user.info.stats` et `video.list`.
-4. TikTok exige une adresse **HTTPS** pour la redirection. En local, ouvre un tunnel vers l'app :
-   ```bash
-   npx cloudflared tunnel --url http://localhost:5173
-   # ou : ngrok http 5173
-   ```
-   Tu obtiens une adresse du type `https://xxxx.trycloudflare.com`.
-5. Dans **Login Kit → Redirect URI**, enregistre `https://xxxx.trycloudflare.com/auth/tiktok/callback`.
-6. Copie `.env.example` en `.env` et remplis :
-   ```
-   TIKTOK_CLIENT_KEY=...            # page de ton app
-   TIKTOK_CLIENT_SECRET=...
-   TIKTOK_REDIRECT_URI=https://xxxx.trycloudflare.com/auth/tiktok/callback
-   APP_URL=https://xxxx.trycloudflare.com
-   ```
-7. Relance `npm run server`, ouvre `APP_URL`, onglet **Stats → Connecter mon compte TikTok**.
+4. Dans **Login Kit → Redirect URI**, enregistre l'adresse HTTPS de ton site suivie de `/auth/tiktok/callback`,
+   par exemple `https://tiktok-mu-steel.vercel.app/auth/tiktok/callback`.
+   (En local, TikTok exige aussi du HTTPS : passe par un tunnel, `npx cloudflared tunnel --url http://localhost:5173`,
+   et mets `TIKTOK_REDIRECT_URI` dans `.env`.)
+5. Ajoute ton compte TikTok comme **testeur** (Sandbox → Target users) : tant que TikTok n'a pas validé l'app,
+   seuls les testeurs peuvent se connecter. Pour la validation, TikTok demande une politique de confidentialité,
+   des conditions d'utilisation et une vidéo de démo.
+6. Ouvre le site, onglet **Stats → Connecter mon compte TikTok**.
 
-Tant que l'app TikTok n'est pas validée (« in review »), seuls les comptes ajoutés comme **testeurs** (Sandbox → Target users) peuvent se connecter : ajoute le tien. Pour la soumettre à validation, TikTok demande une politique de confidentialité, des conditions d'utilisation et une vidéo de démo.
+Il n'y a pas de base de données : le jeton TikTok de chaque personne est gardé dans un cookie chiffré
+(AES-256-GCM, HttpOnly), renouvelé automatiquement. Le bouton « Déconnecter » le révoque.
 
-Le jeton TikTok est stocké uniquement sur le serveur (`.tiktok-token.json`, ignoré par git) et renouvelé automatiquement. Le bouton « Déconnecter » le révoque.
-
-À chaque synchronisation, l'app enregistre une ligne pour le jour : abonnés, et totaux de vues, j'aime, commentaires et partages sur tes 60 vidéos les plus récentes. Elle affiche aussi tes 10 meilleures vidéos avec leur taux d'engagement.
+À chaque synchronisation, l'app enregistre une ligne pour le jour : abonnés, et totaux de vues, j'aime, commentaires
+et partages sur tes 60 vidéos les plus récentes. Elle affiche aussi tes 10 meilleures vidéos avec leur taux d'engagement.
 
 ## IA (facultatif)
 
 Les onglets Idées et Réponses utilisent Claude si le serveur a des identifiants Anthropic :
-`ant auth login` (ou `ANTHROPIC_API_KEY=...` dans `.env`). Sinon ils retombent sur des modèles hors ligne.
+`ANTHROPIC_API_KEY` (variable Vercel ou `.env`), ou `ant auth login` en local. Sinon ils retombent sur des modèles hors ligne.
