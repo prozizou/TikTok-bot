@@ -1,14 +1,41 @@
 # Croissance TikTok
 
-Application web (Vite + React + TypeScript) pour aider un créateur à gagner des abonnés, des j'aime et des commentaires **de façon légitime** :
+Plateforme web (Vite + React + TypeScript, déployable sur Vercel) pour gérer et faire grandir un ou plusieurs comptes TikTok **en respectant les règles de TikTok**.
 
-- 💡 **Idées** : accroches, formats, légendes avec appel à l'action et hashtags ciblés (IA si le serveur tourne).
-- 📅 **Planning** : calendrier de publication avec créneaux conseillés par jour.
-- 📈 **Stats** : connexion officielle TikTok pour importer abonnés, j'aime et stats de chaque vidéo (ou saisie manuelle).
-- 💬 **Réponses** : brouillons de réponses aux commentaires (amical, pro, drôle).
-- 🤝 **Session** : liste de comptes de ta niche, minuteur et suivi des j'aime, commentaires et abonnements que tu fais toi-même.
+| Page | Ce qu'elle fait |
+|---|---|
+| **Tableau de bord** | Abonnés, vues, engagement, prochaines publications, état du moteur, activité en direct |
+| **Comptes** | Plusieurs comptes TikTok via la connexion officielle (lecture seule), statut, synchro, profils manuels |
+| **Contenu** | Générateur d'idées (IA), brouillons, file de publication, calendrier, créneaux conseillés, performances par vidéo |
+| **Audience** | Comptes de ta niche à surveiller (niche, taille, pertinence, statut, filtres) et session d'engagement guidée avec limites de sécurité |
+| **Statistiques** | Courbes par compte, comparaison, meilleures vidéos, saisie manuelle, export CSV, rapports hebdomadaires |
+| **Réponses** | Brouillons de réponses aux commentaires (IA) |
+| **Automatisation** | Moteur de tâches en arrière-plan : synchro des stats, rappels, rapports ; pause, reprise, arrêt, historique, reprise automatique après erreur |
+| **Journal** | Journal d'activité structuré en temps réel |
+| **Réglages** | Thème clair/sombre, limites de sécurité, notifications, sauvegarde/restauration |
 
-Pas de follow/like/commentaire automatique ni de faux comptes : c'est interdit par les conditions de TikTok et fait bannir les comptes.
+**Ce que l'app ne fait pas, volontairement :** follow/unfollow, likes ou commentaires automatiques, faux comptes, recherche d'utilisateurs non autorisée. TikTok n'a aucune API officielle pour ces actions ; les automatiser fait bannir les comptes. Le moteur n'agit jamais sur TikTok à ta place : il lit tes stats via l'API officielle et t'aide à t'organiser.
+
+## Architecture
+
+```
+src/
+  App.tsx            coquille : barre latérale, thème, navigation (#page)
+  pages/             une page par section
+  components/        graphique, cartes, générateur d'idées, réponses
+  lib/storage.ts     magasin persistant partagé (localStorage + useSyncExternalStore)
+  lib/data.ts        modèle de données, synchro TikTok, migrations
+  lib/engine.ts      moteur de tâches (règles, planification, backoff, historique)
+  lib/log.ts         journal d'activité
+server/              code serveur commun (handlers Web standard Request → Response)
+  tiktok.ts          OAuth TikTok, un cookie chiffré par compte, API Display
+  ai.ts              IA Claude (idées, réponses)
+  app.ts             routeur
+  dev.ts             serveur local Node
+api/index.ts         fonction Vercel (reçoit /api/* et /auth/* via vercel.json)
+```
+
+Les données de l'app (stats, contenus, listes, journal) restent dans le navigateur ; Réglages permet de les exporter. Le moteur tourne tant que l'app est ouverte dans un onglet.
 
 ## Lancer en local
 

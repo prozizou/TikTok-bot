@@ -3,7 +3,7 @@ import { generateIdeas, type Idea } from '../lib/generators'
 import { useLocalState } from '../lib/storage'
 import { callAI } from '../lib/ai'
 
-export default function IdeaGenerator() {
+export default function IdeaGenerator({ onAdd }: { onAdd?: (idea: Idea) => void }) {
   const [niche, setNiche] = useLocalState('niche', '')
   const [sujet, setSujet] = useState('')
   const [motsCles, setMotsCles] = useState('')
@@ -28,8 +28,7 @@ export default function IdeaGenerator() {
   }
 
   return (
-    <section>
-      <h2>Idées, légendes et hashtags</h2>
+    <div>
       <p className="muted">
         Décris ta niche et ton sujet : l'outil propose des accroches (les 2 premières secondes comptent le plus),
         un format, une légende avec appel à l'action et des hashtags ciblés.
@@ -59,12 +58,19 @@ export default function IdeaGenerator() {
             <p className="muted">Format : {idea.format}</p>
             <pre>{idea.caption}</pre>
             <p className="tags">{idea.hashtags.join(' ')}</p>
-            <button className="secondary" onClick={() => copy(i, idea)}>
-              {copied === i ? 'Copié ✓' : 'Copier légende + hashtags'}
-            </button>
+            <div className="row">
+              <button className="secondary" onClick={() => copy(i, idea)}>
+                {copied === i ? 'Copié ✓' : 'Copier'}
+              </button>
+              {onAdd && (
+                <button className="secondary" onClick={() => onAdd(idea)}>
+                  Ajouter aux brouillons
+                </button>
+              )}
+            </div>
           </article>
         ))}
       </div>
-    </section>
+    </div>
   )
 }

@@ -23,8 +23,7 @@ export default function CommentReplies() {
   }
 
   return (
-    <section>
-      <h2>Réponses aux commentaires</h2>
+    <div>
       <p className="muted">
         Répondre vite (dans la première heure) relance la vidéo et fidélise. Colle un commentaire, choisis un ton,
         puis personnalise le brouillon avant de le publier toi-même sur TikTok. Astuce : réponds aux meilleures
@@ -54,6 +53,6 @@ export default function CommentReplies() {
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   )
 }

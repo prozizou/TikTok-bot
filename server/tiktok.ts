@@ -1,5 +1,5 @@
 // Connexion officielle TikTok (Login Kit for Web + Display API v2), sans base de données :
-// le jeton de chaque utilisateur est gardé dans un cookie chiffré (AES-256-GCM, HttpOnly).
+// le jeton de chaque compte est gardé dans un cookie chiffré (AES-256-GCM, HttpOnly).
 // Docs : https://developers.tiktok.com/docs/en/login-kit-web
 //        https://developers.tiktok.com/docs/en/oauth-user-access-token-management
 //        https://developers.tiktok.com/docs/en/tiktok-api-v2-get-user-info
@@ -11,10 +11,13 @@ const TOKEN_URL = 'https://open.tiktokapis.com/v2/oauth/token/'
 const REVOKE_URL = 'https://open.tiktokapis.com/v2/oauth/revoke/'
 const API = 'https://open.tiktokapis.com/v2'
 const SCOPES = 'user.info.basic,user.info.stats,video.list'
-const SESSION_COOKIE = 'tt_session'
+// Un cookie chiffré par compte connecté : tt_acc_<id>.
+const ACCOUNT_PREFIX = 'tt_acc_'
 const STATE_COOKIE = 'tt_state'
+const MAX_ACCOUNTS = 10
 
 interface Token {
+  open_id: string
   access_token: string
   refresh_token: string
   expires_at: number
@@ -58,12 +61,23 @@ function unseal<T>(value: string | undefined): T | null {
   }
 }
 
-const getCookie = (req: Request, name: string) =>
-  req.headers
-    .get('cookie')
-    ?.split(/;\s*/)
-    .find((c) => c.startsWith(`${name}=`))
-    ?.slice(name.length + 1)
+const allCookies = (req: Request) =>
+  (req.headers.get('cookie') ?? '')
+    .split(/;\s*/)
+    .filter(Boolean)
+    .map((c) => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)] as const)
+
+const getCookie = (req: Request, name: string) => allCookies(req).find(([k]) => k === name)?.[1]
+
+/** Identifiant court et stable d'un compte (sert de nom de cookie). */
+const accountId = (openId: string) => crypto.createHash('sha256').update(openId).digest('hex').slice(0, 12)
+
+function accounts(req: Request) {
+  return allCookies(req)
+    .filter(([k]) => k.startsWith(ACCOUNT_PREFIX))
+    .map(([k, v]) => ({ id: k.slice(ACCOUNT_PREFIX.length), token: unseal<Token>(v) }))
+    .filter((a): a is { id: string; token: Token } => Boolean(a.token))
+}
 
 function cookie(req: Request, name: string, value: string, maxAge: number) {
   const secure = new URL(req.url).protocol === 'https:' || req.headers.get('x-forwarded-proto') === 'https'
@@ -96,6 +110,7 @@ async function requestToken(params: Record<string, string>): Promise<Token> {
   if (!res.ok || !data.access_token) throw new Error(data.error_description || data.error || 'Échec de la connexion TikTok')
   const now = Date.now()
   return {
+    open_id: data.open_id,
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_at: now + data.expires_in * 1000,
@@ -151,6 +166,7 @@ export async function handleTikTok(req: Request): Promise<Response | null> {
       response_type: 'code',
       redirect_uri: redirectUri(req),
       state,
+      disable_auto_auth: '1', // toujours afficher l'écran TikTok, pour pouvoir choisir un autre compte
     })
     return redirect(`${AUTH_URL}?${q}`, [cookie(req, STATE_COOKIE, state, 600)])
   }
@@ -163,7 +179,14 @@ export async function handleTikTok(req: Request): Promise<Response | null> {
     if (!code) return redirect(`/?tiktok=${encodeURIComponent(searchParams.get('error') ?? 'refus')}`, [clearState])
     try {
       const token = await requestToken({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(req) })
-      return redirect('/?tiktok=ok#stats', [clearState, cookie(req, SESSION_COOKIE, seal(token), year)])
+      const id = accountId(token.open_id)
+      const known = accounts(req).some((a) => a.id === id)
+      if (!known && accounts(req).length >= MAX_ACCOUNTS) return redirect('/?tiktok=limite#comptes', [clearState])
+      return redirect(`/?tiktok=ok&account=${id}#comptes`, [
+        clearState,
+        cookie(req, ACCOUNT_PREFIX + id, seal(token), year),
+        cookie(req, 'tt_session', '', 0), // ancien format
+      ])
     } catch (err) {
       console.error(err)
       return redirect('/?tiktok=token', [clearState])
@@ -171,37 +194,40 @@ export async function handleTikTok(req: Request): Promise<Response | null> {
   }
 
   if (pathname === '/api/tiktok/status') {
-    const token = unseal<Token>(getCookie(req, SESSION_COOKIE))
-    return json({ configured: configured(), connected: Boolean(token && token.refresh_expires_at > Date.now()) })
+    const list = accounts(req).map(({ id, token }) => ({ id, expired: token.refresh_expires_at < Date.now() }))
+    return json({ configured: configured(), accounts: list })
   }
 
   if (pathname === '/api/tiktok/stats') {
-    let token = unseal<Token>(getCookie(req, SESSION_COOKIE))
-    if (!token) return json({ error: 'Non connecté à TikTok' }, 401)
+    const id = searchParams.get('account') ?? ''
+    const account = accounts(req).find((a) => a.id === id)
+    if (!account) return json({ error: 'Compte non connecté' }, 401)
+    let token = account.token
     const setCookies: string[] = []
     try {
       if (Date.now() > token.expires_at - 60_000) {
-        if (Date.now() > token.refresh_expires_at) throw new Error('Session TikTok expirée, reconnecte-toi')
+        if (Date.now() > token.refresh_expires_at) throw new Error('Session TikTok expirée, reconnecte ce compte')
         token = await requestToken({ grant_type: 'refresh_token', refresh_token: token.refresh_token })
-        setCookies.push(cookie(req, SESSION_COOKIE, seal(token), year))
+        setCookies.push(cookie(req, ACCOUNT_PREFIX + id, seal(token), year))
       }
       return json(await fetchStats(token), 200, setCookies)
     } catch (err) {
-      return json({ error: (err as Error).message }, 401, [cookie(req, SESSION_COOKIE, '', 0)])
+      return json({ error: (err as Error).message }, 502, setCookies)
     }
   }
 
   if (pathname === '/api/tiktok/logout' && req.method === 'POST') {
-    const token = unseal<Token>(getCookie(req, SESSION_COOKIE))
-    if (token) {
+    const id = searchParams.get('account') ?? ''
+    const account = accounts(req).find((a) => a.id === id)
+    if (account) {
       // Révoque le jeton côté TikTok (best effort).
       await fetch(REVOKE_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_key: e.clientKey, client_secret: e.clientSecret, token: token.access_token }),
+        body: new URLSearchParams({ client_key: e.clientKey, client_secret: e.clientSecret, token: account.token.access_token }),
       }).catch(() => {})
     }
-    return json({ ok: true }, 200, [cookie(req, SESSION_COOKIE, '', 0)])
+    return json({ ok: true }, 200, [cookie(req, ACCOUNT_PREFIX + id, '', 0)])
   }
 
   return null
